@@ -36,7 +36,9 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 sealed interface PrayerUiState {
     object Loading : PrayerUiState
@@ -137,6 +139,9 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
     private var compassJob: Job? = null
     private var versesJob: Job? = null
     private var audioFetchJob: Job? = null
+    private var calendarWarmJob: Job? = null
+    private var appIsVisible = false
+    private var latestPrayerItems: List<PrayerItem>? = null
 
     init {
         val savedReciterId = prefs.getInt("key_quran_reciter_id", QuranReciter.DEFAULT_RECITERS.first().id)
@@ -151,7 +156,7 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
 
         // Show cached prayer times & daily ayah immediately on startup (no loading screen wait)
         loadCachedPrayerData()?.let { cached ->
-            val items = buildPrayerItems(cached.timings)
+            val items = buildPrayerItems(cached.timings, cached.location.timezone)
             _uiState.value = PrayerUiState.Success(
                 responseData = cached,
                 prayerItems = items,
@@ -160,6 +165,7 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
             )
             startCountdownTimer(items)
         }
+        loadCachedPrayerCalendarForToday()
         loadCachedAyah(_appLanguage.value)?.let { _ayahState.value = it }
 
         // Refresh in background without blocking the UI
@@ -225,6 +231,9 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
                 .onSuccess { list ->
                     _surahs.value = list
                     loadedSurahsLanguage = lang
+                    quranAudioState.value.surahId
+                        ?.let { activeSurahId -> list.firstOrNull { it.id == activeSurahId } }
+                        ?.let(audioPlayer::updateSurahInfo)
                 }
                 .onFailure { error ->
                     _surahsError.value = error.localizedMessage ?: "Network error"
@@ -349,6 +358,8 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
 
     override fun onCleared() {
         audioFetchJob?.cancel()
+        calendarWarmJob?.cancel()
+        timerJob?.cancel()
         audioPlayer.release()
         super.onCleared()
     }
@@ -438,7 +449,8 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
                 }
 
                 saveCachedPrayerData(finalData)
-                val items = buildPrayerItems(finalData.timings)
+                val items = buildPrayerItems(finalData.timings, finalData.location.timezone)
+                warmPrayerCalendar(finalData.location, currentMethod)
                 _uiState.value = PrayerUiState.Success(
                     responseData = finalData,
                     prayerItems = items,
@@ -448,9 +460,30 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
                 startCountdownTimer(items)
             }
             .onFailure { error ->
-                // Keep showing cached data if we already have it
-                if (_uiState.value !is PrayerUiState.Success) {
-                    _uiState.value = PrayerUiState.Error(error.localizedMessage ?: "Failed to load prayer times")
+                val zone = lastKnownLocation.timezone.takeIf(String::isNotBlank)
+                    ?.let(TimeZone::getTimeZone) ?: TimeZone.getDefault()
+                val today = Calendar.getInstance(zone)
+                repository.getCachedPrayerTimesForDate(
+                    latitude = latitude,
+                    longitude = longitude,
+                    method = currentMethod,
+                    date = today,
+                    knownLocation = lastKnownLocation
+                ).onSuccess { offlineData ->
+                    lastKnownLocation = offlineData.location
+                    _userLocation.value = offlineData.location
+                    val items = buildPrayerItems(offlineData.timings, offlineData.location.timezone)
+                    _uiState.value = PrayerUiState.Success(
+                        responseData = offlineData,
+                        prayerItems = items,
+                        method = currentMethod,
+                        isGpsActive = isGps
+                    )
+                    startCountdownTimer(items)
+                }.onFailure {
+                    if (_uiState.value !is PrayerUiState.Success) {
+                        _uiState.value = PrayerUiState.Error(error.localizedMessage ?: "Failed to load prayer times")
+                    }
                 }
             }
     }
@@ -469,11 +502,115 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
         compassJob = null
     }
 
+    fun onAppForegrounded() {
+        appIsVisible = true
+        latestPrayerItems?.let(::startCountdownTimer)
+    }
+
+    fun onAppBackgrounded() {
+        appIsVisible = false
+        timerJob?.cancel()
+        timerJob = null
+    }
+
+    private fun loadCachedPrayerCalendarForToday() {
+        viewModelScope.launch {
+            val timezone = lastKnownLocation.timezone.takeIf(String::isNotBlank)
+                ?.let(TimeZone::getTimeZone) ?: TimeZone.getDefault()
+            val today = Calendar.getInstance(timezone)
+            repository.getCachedPrayerTimesForDate(
+                lastKnownLocation.latitude,
+                lastKnownLocation.longitude,
+                currentMethod,
+                today,
+                lastKnownLocation
+            ).onSuccess { cached ->
+                val currentDate = (_uiState.value as? PrayerUiState.Success)
+                    ?.responseData?.gregorianDate?.date
+                if (currentDate != cached.gregorianDate.date) {
+                    lastKnownLocation = cached.location
+                    _userLocation.value = cached.location
+                    val items = buildPrayerItems(cached.timings, cached.location.timezone)
+                    _uiState.value = PrayerUiState.Success(
+                        responseData = cached,
+                        prayerItems = items,
+                        method = currentMethod,
+                        isGpsActive = locationHelper.hasLocationPermission()
+                    )
+                    startCountdownTimer(items)
+                }
+            }
+        }
+    }
+
+    private fun warmPrayerCalendar(location: LocationInfo, method: CalculationMethod) {
+        calendarWarmJob?.cancel()
+        calendarWarmJob = viewModelScope.launch {
+            val timezone = location.timezone.takeIf(String::isNotBlank)
+                ?.let(TimeZone::getTimeZone) ?: TimeZone.getDefault()
+            val currentMonth = Calendar.getInstance(timezone)
+            repository.cachePrayerCalendar(
+                location.latitude,
+                location.longitude,
+                method,
+                currentMonth.get(Calendar.YEAR),
+                currentMonth.get(Calendar.MONTH) + 1
+            )
+            val nextMonth = (currentMonth.clone() as Calendar).apply {
+                add(Calendar.MONTH, 1)
+            }
+            repository.cachePrayerCalendar(
+                location.latitude,
+                location.longitude,
+                method,
+                nextMonth.get(Calendar.YEAR),
+                nextMonth.get(Calendar.MONTH) + 1
+            )
+        }
+    }
+
     private fun startCountdownTimer(items: List<PrayerItem>) {
+        latestPrayerItems = items
+        if (!appIsVisible) return
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
+            val timezone = lastKnownLocation.timezone.takeIf(String::isNotBlank)
+                ?.let(TimeZone::getTimeZone) ?: TimeZone.getDefault()
+            val dateFormat = SimpleDateFormat("dd-MM-yyyy", Locale.US).apply { timeZone = timezone }
+            var scheduleItems = items
+            var scheduleDate = (_uiState.value as? PrayerUiState.Success)
+                ?.responseData?.gregorianDate?.date
+            var lastDateLookup: String? = null
+
             while (true) {
-                val next = calculateNextPrayer(items)
+                val today = Calendar.getInstance(timezone)
+                val todayKey = dateFormat.format(Date())
+                if (todayKey != scheduleDate && todayKey != lastDateLookup) {
+                    lastDateLookup = todayKey
+                    repository.getCachedPrayerTimesForDate(
+                        lastKnownLocation.latitude,
+                        lastKnownLocation.longitude,
+                        currentMethod,
+                        today,
+                        lastKnownLocation
+                    ).onSuccess { cached ->
+                        scheduleItems = buildPrayerItems(cached.timings, cached.location.timezone)
+                        latestPrayerItems = scheduleItems
+                        scheduleDate = cached.gregorianDate.date
+                        val isGpsActive = (_uiState.value as? PrayerUiState.Success)?.isGpsActive
+                            ?: locationHelper.hasLocationPermission()
+                        _uiState.value = PrayerUiState.Success(
+                            responseData = cached,
+                            prayerItems = scheduleItems,
+                            method = currentMethod,
+                            isGpsActive = isGpsActive
+                        )
+                    }.onFailure {
+                        loadPrayerTimesWithGps(showLoadingIfEmpty = false)
+                    }
+                }
+
+                val next = calculateNextPrayer(scheduleItems, timezone)
                 _nextPrayer.value = next
                 if (_nextPrayerType.value != next?.prayerType) {
                     _nextPrayerType.value = next?.prayerType
@@ -483,10 +620,12 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private fun buildPrayerItems(timings: PrayerTimings): List<PrayerItem> {
-        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-        val baseCal = Calendar.getInstance()
-        val parsedCal = Calendar.getInstance()
+    private fun buildPrayerItems(timings: PrayerTimings, timezoneId: String): List<PrayerItem> {
+        val timeZone = timezoneId.takeIf(String::isNotBlank)
+            ?.let(TimeZone::getTimeZone) ?: TimeZone.getDefault()
+        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault()).also { it.timeZone = timeZone }
+        val baseCal = Calendar.getInstance(timeZone)
+        val parsedCal = Calendar.getInstance(timeZone)
 
         fun parseTimeToMillis(timeStr: String): Long {
             return try {
@@ -514,7 +653,7 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
-    private fun calculateNextPrayer(items: List<PrayerItem>): NextPrayerInfo? {
+    private fun calculateNextPrayer(items: List<PrayerItem>, timezone: TimeZone): NextPrayerInfo? {
         val now = System.currentTimeMillis()
         val nextItem = items.firstOrNull { it.timestampMs > now }
 
@@ -533,7 +672,10 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
             )
         } else {
             val firstItem = items.firstOrNull() ?: return null
-            val tomorrowFajrMs = firstItem.timestampMs + 24 * 3600 * 1000L
+            val tomorrowFajrMs = Calendar.getInstance(timezone).apply {
+                timeInMillis = firstItem.timestampMs
+                add(Calendar.DAY_OF_YEAR, 1)
+            }.timeInMillis
             val remainingMs = tomorrowFajrMs - now
             val lastItem = items.last()
             val totalDurationMs = tomorrowFajrMs - lastItem.timestampMs

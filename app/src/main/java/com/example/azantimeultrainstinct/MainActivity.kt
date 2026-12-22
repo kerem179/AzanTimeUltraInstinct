@@ -55,6 +55,16 @@ class MainActivity : ComponentActivity() {
 
     private val prayerViewModel: PrayerTimeViewModel by viewModels()
 
+    override fun onStart() {
+        super.onStart()
+        prayerViewModel.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        prayerViewModel.onAppBackgrounded()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
