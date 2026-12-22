@@ -110,7 +110,7 @@ object EnglishStrings : StringMap {
     override val navPrayers = "Prayer Times"
     override val navQibla = "Qibla"
     override val navTasbih = "Tasbih"
-    override val navMore = "More"
+    override val navMore = "Quran"
     override val navSettings = "Settings"
 
     override val prayerFajr = "Fajr"
@@ -194,7 +194,7 @@ object TurkishStrings : StringMap {
     override val navPrayers = "Ezan Vakitleri"
     override val navQibla = "Kıble"
     override val navTasbih = "Zikirmatik"
-    override val navMore = "Daha Fazla"
+    override val navMore = "Kur'an"
     override val navSettings = "Ayarlar"
 
     override val prayerFajr = "İmsak"
@@ -278,7 +278,7 @@ object GermanStrings : StringMap {
     override val navPrayers = "Gebetszeiten"
     override val navQibla = "Qibla"
     override val navTasbih = "Tasbih"
-    override val navMore = "Mehr"
+    override val navMore = "Koran"
     override val navSettings = "Einstellungen"
 
     override val prayerFajr = "Fadschr"

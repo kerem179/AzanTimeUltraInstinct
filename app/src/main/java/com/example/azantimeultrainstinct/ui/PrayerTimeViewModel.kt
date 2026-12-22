@@ -20,6 +20,7 @@ import com.example.azantimeultrainstinct.data.model.PrayerItem
 import com.example.azantimeultrainstinct.data.model.PrayerTimings
 import com.example.azantimeultrainstinct.data.model.PrayerType
 import com.example.azantimeultrainstinct.data.model.QuranAudioState
+import com.example.azantimeultrainstinct.data.model.QuranWordTiming
 import com.example.azantimeultrainstinct.data.model.QuranReciter
 import com.example.azantimeultrainstinct.data.model.QuranVerse
 import com.example.azantimeultrainstinct.data.model.SurahInfo
@@ -102,6 +103,10 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _selectedSurahVerses = MutableStateFlow<List<QuranVerse>>(emptyList())
     val selectedSurahVerses: StateFlow<List<QuranVerse>> = _selectedSurahVerses.asStateFlow()
+    private var selectedReaderSurahId: Int? = null
+
+    private var audioTimingSurahId: Int? = null
+    private var audioWordTimingsByVerse: Map<Int, List<QuranWordTiming>> = emptyMap()
 
     private val _isLoadingVerses = MutableStateFlow(false)
     val isLoadingVerses: StateFlow<Boolean> = _isLoadingVerses.asStateFlow()
@@ -176,6 +181,7 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setAppLanguage(language: AppLanguage) {
+        if (_appLanguage.value == language) return
         prefs.edit().putString("key_language", language.name).apply()
         _appLanguage.value = language
         val cached = loadCachedAyah(language)
@@ -184,6 +190,7 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             fetchAyah()
         }
+        selectedReaderSurahId?.let(::loadSurahVerses)
     }
 
     private fun loadLanguage(): AppLanguage {
@@ -227,6 +234,7 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun loadSurahVerses(chapterId: Int) {
+        selectedReaderSurahId = chapterId
         _lastReadSurahId.value = chapterId
         prefs.edit().putInt("key_last_surah_id", chapterId).apply()
 
@@ -237,7 +245,10 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
             _selectedSurahVerses.value = emptyList()
             quranRepository.getSurahVerses(chapterId, _appLanguage.value)
                 .onSuccess { list ->
-                    _selectedSurahVerses.value = list
+                    val timings = if (audioTimingSurahId == chapterId) audioWordTimingsByVerse else emptyMap()
+                    _selectedSurahVerses.value = list.map { verse ->
+                        verse.copy(wordTimings = timings[verse.verseNumber].orEmpty())
+                    }
                 }
                 .onFailure { error ->
                     _versesError.value = error.localizedMessage ?: "Failed to load Surah"
@@ -248,6 +259,7 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
 
     fun clearSelectedSurah() {
         versesJob?.cancel()
+        selectedReaderSurahId = null
         _selectedSurahVerses.value = emptyList()
         _versesError.value = null
         _isLoadingVerses.value = false
@@ -283,15 +295,32 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
         audioFetchJob?.cancel()
         _lastReadSurahId.value = surah.id
         prefs.edit().putInt("key_last_surah_id", surah.id).apply()
+        audioTimingSurahId = null
+        audioWordTimingsByVerse = emptyMap()
+        _selectedSurahVerses.value = _selectedSurahVerses.value.map { verse ->
+            verse.copy(wordTimings = emptyList())
+        }
         audioPlayer.startBuffering(surah, reciter)
 
         audioFetchJob = viewModelScope.launch {
-            quranRepository.getChapterAudioUrl(surah.id, reciter.id)
-                .onSuccess { url ->
-                    audioPlayer.playUrl(url, surah, reciter)
+            quranRepository.getTimedChapterAudio(surah.id, reciter.name)
+                .onSuccess { timedAudio ->
+                    audioTimingSurahId = surah.id
+                    audioWordTimingsByVerse = timedAudio.wordTimingsByVerse
+                    if (_selectedSurahVerses.value.firstOrNull()?.verseKey?.startsWith("${surah.id}:") == true) {
+                        _selectedSurahVerses.value = _selectedSurahVerses.value.map { verse ->
+                            verse.copy(wordTimings = timedAudio.wordTimingsByVerse[verse.verseNumber].orEmpty())
+                        }
+                    }
+                    audioPlayer.playUrl(timedAudio.audioUrl, surah, reciter)
                 }
-                .onFailure { error ->
-                    audioPlayer.setError(error.localizedMessage ?: "Unable to load audio")
+                .onFailure {
+                    // Preserve playback if this reciter is not available in the timed catalogue.
+                    quranRepository.getChapterAudioUrl(surah.id, reciter.id)
+                        .onSuccess { url -> audioPlayer.playUrl(url, surah, reciter) }
+                        .onFailure { error ->
+                            audioPlayer.setError(error.localizedMessage ?: "Unable to load audio")
+                        }
                 }
         }
     }

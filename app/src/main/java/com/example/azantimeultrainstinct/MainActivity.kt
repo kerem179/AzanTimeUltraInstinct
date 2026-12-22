@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,7 +72,7 @@ enum class AppDestinations(
     PRAYERS(Icons.Default.AccessTime),
     QIBLA(Icons.Default.Explore),
     TASBIH(Icons.Default.TouchApp),
-    MORE(Icons.Default.MoreHoriz);
+    MORE(Icons.AutoMirrored.Filled.MenuBook);
 
     fun label(language: com.example.azantimeultrainstinct.data.model.AppLanguage): String {
         val strings = AppStrings.get(language)
