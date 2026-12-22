@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import com.example.azantimeultrainstinct.data.model.AppStrings
 import com.example.azantimeultrainstinct.ui.PrayerTimeViewModel
 import com.example.azantimeultrainstinct.ui.screens.HomeScreen
+import com.example.azantimeultrainstinct.ui.screens.MiniQuranAudioBar
+import com.example.azantimeultrainstinct.ui.screens.MoreScreen
 import com.example.azantimeultrainstinct.ui.screens.QiblaScreen
 import com.example.azantimeultrainstinct.ui.screens.SettingsScreen
 import com.example.azantimeultrainstinct.ui.screens.TasbihScreen
@@ -67,7 +71,8 @@ enum class AppDestinations(
 ) {
     PRAYERS(Icons.Default.AccessTime),
     QIBLA(Icons.Default.Explore),
-    TASBIH(Icons.Default.TouchApp);
+    TASBIH(Icons.Default.TouchApp),
+    MORE(Icons.Default.MoreHoriz);
 
     fun label(language: com.example.azantimeultrainstinct.data.model.AppLanguage): String {
         val strings = AppStrings.get(language)
@@ -75,6 +80,7 @@ enum class AppDestinations(
             PRAYERS -> strings.navPrayers
             QIBLA -> strings.navQibla
             TASBIH -> strings.navTasbih
+            MORE -> strings.navMore
         }
     }
 }
@@ -86,6 +92,8 @@ fun AzanTimeApp(viewModel: PrayerTimeViewModel) {
     val strings = AppStrings.get(appLanguage)
     var currentDestination by rememberSaveable { mutableStateOf(AppDestinations.PRAYERS) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var activeReaderSurahId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var requestedSurahId by rememberSaveable { mutableStateOf<Int?>(null) }
 
     BackHandler(enabled = showSettings) {
         showSettings = false
@@ -163,16 +171,63 @@ fun AzanTimeApp(viewModel: PrayerTimeViewModel) {
             },
             modifier = Modifier.fillMaxSize()
         ) { innerPadding ->
-            val modifier = Modifier.padding(innerPadding)
-            if (showSettings) {
-                SettingsScreen(viewModel = viewModel, modifier = modifier)
-            } else {
-                when (currentDestination) {
-                    AppDestinations.PRAYERS -> HomeScreen(viewModel = viewModel, modifier = modifier)
-                    AppDestinations.QIBLA -> QiblaScreen(viewModel = viewModel, modifier = modifier)
-                    AppDestinations.TASBIH -> TasbihScreen(viewModel = viewModel, modifier = modifier)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (showSettings) {
+                        SettingsScreen(viewModel = viewModel, modifier = Modifier.fillMaxSize())
+                    } else {
+                        when (currentDestination) {
+                            AppDestinations.PRAYERS -> HomeScreen(viewModel = viewModel, modifier = Modifier.fillMaxSize())
+                            AppDestinations.QIBLA -> QiblaScreen(viewModel = viewModel, modifier = Modifier.fillMaxSize())
+                            AppDestinations.TASBIH -> TasbihScreen(viewModel = viewModel, modifier = Modifier.fillMaxSize())
+                            AppDestinations.MORE -> MoreScreen(
+                                viewModel = viewModel,
+                                requestedSurahId = requestedSurahId,
+                                onConsumeRequestedSurah = { requestedSurahId = null },
+                                onActiveReaderChanged = { activeReaderSurahId = it },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
                 }
+
+                GlobalMiniAudioPlayerSection(
+                    viewModel = viewModel,
+                    showSettings = showSettings,
+                    currentDestination = currentDestination,
+                    activeReaderSurahId = activeReaderSurahId,
+                    onOpenSurah = { surahId ->
+                        showSettings = false
+                        currentDestination = AppDestinations.MORE
+                        requestedSurahId = surahId
+                    }
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun GlobalMiniAudioPlayerSection(
+    viewModel: PrayerTimeViewModel,
+    showSettings: Boolean,
+    currentDestination: AppDestinations,
+    activeReaderSurahId: Int?,
+    onOpenSurah: (Int?) -> Unit
+) {
+    val audioState by viewModel.quranAudioState.collectAsState()
+    val showMiniPlayer = audioState.isActive &&
+        (showSettings || currentDestination != AppDestinations.MORE || activeReaderSurahId != audioState.surahId)
+    if (showMiniPlayer) {
+        MiniQuranAudioBar(
+            audioState = audioState,
+            onOpenSurah = { onOpenSurah(audioState.surahId) },
+            onTogglePlayPause = { viewModel.toggleAudioPlayPause() },
+            onClose = { viewModel.stopAudio() }
+        )
     }
 }

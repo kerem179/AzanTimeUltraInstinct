@@ -27,7 +27,7 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -195,7 +195,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    Divider(
+                    HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
@@ -244,7 +244,7 @@ fun SettingsScreen(
                         }
 
                         if (index < CalculationMethod.entries.size - 1) {
-                            Divider(
+                            HorizontalDivider(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
@@ -316,7 +316,7 @@ fun SettingsScreen(
                         }
 
                         if (index < AppLanguage.entries.size - 1) {
-                            Divider(
+                            HorizontalDivider(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
@@ -426,7 +426,7 @@ fun ExpandableDropdownCard(
             // Expanded Dropdown Content Body
             AnimatedVisibility(visible = isExpanded) {
                 Column {
-                    Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     content()
                 }
             }

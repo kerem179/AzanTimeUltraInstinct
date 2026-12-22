@@ -19,6 +19,7 @@ interface StringMap {
     val navPrayers: String
     val navQibla: String
     val navTasbih: String
+    val navMore: String
     val navSettings: String
 
     // Prayer Names
@@ -87,12 +88,29 @@ interface StringMap {
     val autoMethodOptionSub: String
     val generalSettingsHeader: String
     val appLanguageTitle: String
+
+    // More / Quran Screen
+    val moreSubtitle: String
+    val quranTitle: String
+    val quranSubtitle: String
+    val quranFeatureDesc: String
+    val continueReading: String
+    val searchSurahHint: String
+    val versesLabel: String
+    val quranLoadError: String
+    val retryButton: String
+    val previousSurah: String
+    val nextSurah: String
+    val reciterLabel: String
+    val chooseReciter: String
+    val audioError: String
 }
 
 object EnglishStrings : StringMap {
     override val navPrayers = "Prayer Times"
     override val navQibla = "Qibla"
     override val navTasbih = "Tasbih"
+    override val navMore = "More"
     override val navSettings = "Settings"
 
     override val prayerFajr = "Fajr"
@@ -155,12 +173,28 @@ object EnglishStrings : StringMap {
     override val autoMethodOptionSub = "Automatically picks official authority for your country (Diyanet for Turkey, ISNA for North America, etc.)"
     override val generalSettingsHeader = "GENERAL SETTINGS"
     override val appLanguageTitle = "App Language / Sprache"
+
+    override val moreSubtitle = "Explore extra features and resources"
+    override val quranTitle = "Al-Quran"
+    override val quranSubtitle = "114 Surahs • Read & Listen"
+    override val quranFeatureDesc = "Browse Arabic text, translations, and audio recitations"
+    override val continueReading = "Continue"
+    override val searchSurahHint = "Search Surah name or number..."
+    override val versesLabel = "verses"
+    override val quranLoadError = "Unable to load Quran"
+    override val retryButton = "Retry"
+    override val previousSurah = "Previous"
+    override val nextSurah = "Next"
+    override val reciterLabel = "Reciter"
+    override val chooseReciter = "Choose Reciter"
+    override val audioError = "Unable to play audio"
 }
 
 object TurkishStrings : StringMap {
     override val navPrayers = "Ezan Vakitleri"
     override val navQibla = "Kıble"
     override val navTasbih = "Zikirmatik"
+    override val navMore = "Daha Fazla"
     override val navSettings = "Ayarlar"
 
     override val prayerFajr = "İmsak"
@@ -223,12 +257,28 @@ object TurkishStrings : StringMap {
     override val autoMethodOptionSub = "Ülkenize özel resmi kurumu otomatik seçer (Türkiye için Diyanet, ABD için ISNA vb.)"
     override val generalSettingsHeader = "GENEL AYARLAR"
     override val appLanguageTitle = "Uygulama Dili / App Language"
+
+    override val moreSubtitle = "Ek özellikleri ve kaynakları keşfedin"
+    override val quranTitle = "Kur'an-ı Kerim"
+    override val quranSubtitle = "114 Sure • Oku ve Dinle"
+    override val quranFeatureDesc = "Arapça metin, meal ve sesli tilavet"
+    override val continueReading = "Devam et"
+    override val searchSurahHint = "Sure adı veya numarası ara..."
+    override val versesLabel = "ayet"
+    override val quranLoadError = "Kur'an yüklenemedi"
+    override val retryButton = "Tekrar Dene"
+    override val previousSurah = "Önceki"
+    override val nextSurah = "Sonraki"
+    override val reciterLabel = "Kari"
+    override val chooseReciter = "Kari Seç"
+    override val audioError = "Ses oynatılamadı"
 }
 
 object GermanStrings : StringMap {
     override val navPrayers = "Gebetszeiten"
     override val navQibla = "Qibla"
     override val navTasbih = "Tasbih"
+    override val navMore = "Mehr"
     override val navSettings = "Einstellungen"
 
     override val prayerFajr = "Fadschr"
@@ -291,4 +341,19 @@ object GermanStrings : StringMap {
     override val autoMethodOptionSub = "Wählt automatisch die offizielle Behörde für Ihr Land (Diyanet für Türkei, ISNA für Nordamerika usw.)"
     override val generalSettingsHeader = "ALLGEMEINE EINSTELLUNGEN"
     override val appLanguageTitle = "App-Sprache / Language"
+
+    override val moreSubtitle = "Weitere Funktionen und Inhalte entdecken"
+    override val quranTitle = "Der Koran"
+    override val quranSubtitle = "114 Suren • Lesen & Anhören"
+    override val quranFeatureDesc = "Arabischer Text, Übersetzung und Audio-Rezitation"
+    override val continueReading = "Fortsetzen"
+    override val searchSurahHint = "Surenname oder Nummer suchen..."
+    override val versesLabel = "Verse"
+    override val quranLoadError = "Koran konnte nicht geladen werden"
+    override val retryButton = "Erneut versuchen"
+    override val previousSurah = "Zurück"
+    override val nextSurah = "Weiter"
+    override val reciterLabel = "Rezitator"
+    override val chooseReciter = "Rezitator wählen"
+    override val audioError = "Audio konnte nicht abgespielt werden"
 }

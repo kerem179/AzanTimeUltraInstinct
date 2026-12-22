@@ -12,6 +12,7 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 class LocationHelper(private val context: Context) {
 
@@ -43,19 +44,26 @@ class LocationHelper(private val context: Context) {
         if (!hasLocationPermission()) return null
 
         return try {
-            val lastLoc = fusedLocationClient.lastLocation.await()
-            if (lastLoc != null && (System.currentTimeMillis() - lastLoc.time) < 10 * 60 * 1000) {
-                lastLoc
-            } else {
-                val cts = CancellationTokenSource()
-                val freshLoc = fusedLocationClient.getCurrentLocation(
-                    Priority.PRIORITY_HIGH_ACCURACY,
-                    cts.token
-                ).await()
+            val lastLoc = withTimeoutOrNull(1500L) {
+                fusedLocationClient.lastLocation.await()
+            }
+            if (lastLoc != null && (System.currentTimeMillis() - lastLoc.time) < 30 * 60 * 1000) {
+                return lastLoc
+            }
+
+            val cts = CancellationTokenSource()
+            try {
+                val freshLoc = withTimeoutOrNull(4000L) {
+                    fusedLocationClient.getCurrentLocation(
+                        Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+                        cts.token
+                    ).await()
+                }
                 freshLoc ?: lastLoc
+            } finally {
+                cts.cancel()
             }
         } catch (e: Exception) {
-            e.printStackTrace()
             null
         }
     }

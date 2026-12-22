@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -174,13 +175,14 @@ fun NextAzanCard(
     modifier: Modifier = Modifier
 ) {
     val strings = AppStrings.get(appLanguage)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
 
-    val gradientBrush = Brush.horizontalGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.tertiary
+    val gradientBrush = remember(primaryColor, tertiaryColor) {
+        Brush.horizontalGradient(
+            colors = listOf(primaryColor, tertiaryColor)
         )
-    )
+    }
 
     Card(
         modifier = modifier.fillMaxWidth(),

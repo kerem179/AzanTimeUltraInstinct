@@ -74,6 +74,7 @@ fun HomeScreen(
     }
 
     val uiState by viewModel.uiState.collectAsState()
+    val nextPrayerType by viewModel.nextPrayerType.collectAsState()
     val ayahState by viewModel.ayahState.collectAsState()
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -150,21 +151,21 @@ fun HomeScreen(
                         )
                     }
 
-                    item {
-                        NextAzanCard(
-                            nextPrayer = state.nextPrayer,
+                    item(key = "next_azan") {
+                        NextAzanSection(
+                            viewModel = viewModel,
                             appLanguage = appLanguage
                         )
                     }
 
-                    item {
+                    item(key = "suhoor_iftar") {
                         com.example.azantimeultrainstinct.ui.components.SuhoorIftarCard(
                             timings = state.responseData.timings,
                             appLanguage = appLanguage
                         )
                     }
 
-                    item {
+                    item(key = "ayah") {
                         AyahCard(
                             ayah = ayahState,
                             onRefresh = { viewModel.fetchAyah(randomize = true) },
@@ -172,7 +173,7 @@ fun HomeScreen(
                         )
                     }
 
-                    item {
+                    item(key = "prayers_header") {
                         Text(
                             text = strings.todaysPrayers,
                             style = MaterialTheme.typography.titleSmall,
@@ -182,20 +183,34 @@ fun HomeScreen(
                         )
                     }
 
-                    items(state.prayerItems) { item ->
-                        val isNext = state.nextPrayer?.prayerType == item.type
+                    items(
+                        items = state.prayerItems,
+                        key = { it.type }
+                    ) { item ->
                         PrayerTimeCard(
                             item = item,
-                            isNext = isNext,
+                            isNext = nextPrayerType == item.type,
                             appLanguage = appLanguage
                         )
                     }
 
-                    item {
+                    item(key = "bottom_spacer") {
                         Spacer(modifier = Modifier.height(24.dp))
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun NextAzanSection(
+    viewModel: PrayerTimeViewModel,
+    appLanguage: com.example.azantimeultrainstinct.data.model.AppLanguage
+) {
+    val nextPrayer by viewModel.nextPrayer.collectAsState()
+    NextAzanCard(
+        nextPrayer = nextPrayer,
+        appLanguage = appLanguage
+    )
 }

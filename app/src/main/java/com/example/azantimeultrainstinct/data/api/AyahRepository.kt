@@ -33,16 +33,19 @@ class AyahRepository {
             val url = URL(urlString)
             val connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 8000
-                readTimeout = 8000
+                connectTimeout = 6000
+                readTimeout = 6000
                 doInput = true
             }
 
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                throw Exception("HTTP ${connection.responseCode} while fetching Ayah")
+            val responseText = try {
+                if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                    throw Exception("HTTP ${connection.responseCode} while fetching Ayah")
+                }
+                connection.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                connection.disconnect()
             }
-
-            val responseText = connection.inputStream.bufferedReader().use { it.readText() }
             val root = JSONObject(responseText)
 
             if (root.getInt("code") != 200) {

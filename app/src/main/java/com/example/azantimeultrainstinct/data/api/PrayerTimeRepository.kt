@@ -24,10 +24,13 @@ data class PrayerResponseData(
 
 class PrayerTimeRepository(private val context: Context) {
 
+    private val geoPrefs = context.getSharedPreferences("azan_geo_cache", Context.MODE_PRIVATE)
+
     suspend fun getPrayerTimes(
         latitude: Double,
         longitude: Double,
-        method: CalculationMethod = CalculationMethod.MWL
+        method: CalculationMethod = CalculationMethod.MWL,
+        knownLocation: LocationInfo? = null
     ): Result<PrayerResponseData> = withContext(Dispatchers.IO) {
         runCatching {
             val timestamp = System.currentTimeMillis() / 1000
@@ -35,16 +38,19 @@ class PrayerTimeRepository(private val context: Context) {
             val url = URL(urlString)
             val connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 10000
-                readTimeout = 10000
+                connectTimeout = 6000
+                readTimeout = 6000
                 doInput = true
             }
 
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                throw Exception("API returned HTTP error ${connection.responseCode}")
+            val jsonString = try {
+                if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                    throw Exception("API returned HTTP error ${connection.responseCode}")
+                }
+                connection.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                connection.disconnect()
             }
-
-            val jsonString = connection.inputStream.bufferedReader().use { it.readText() }
             val root = JSONObject(jsonString)
             if (root.getInt("code") != 200) {
                 throw Exception("API error: ${root.optString("status")}")
@@ -95,7 +101,11 @@ class PrayerTimeRepository(private val context: Context) {
             val metaObj = dataObj.getJSONObject("meta")
             val timezone = metaObj.optString("timezone", "")
 
-            val (cityName, countryName) = resolveLocationNames(latitude, longitude, timezone)
+            val (cityName, countryName) = if (knownLocation != null && knownLocation.city.isNotBlank()) {
+                knownLocation.city to knownLocation.country
+            } else {
+                resolveLocationNames(latitude, longitude, timezone)
+            }
 
             val locationInfo = LocationInfo(
                 latitude = latitude,
@@ -115,6 +125,13 @@ class PrayerTimeRepository(private val context: Context) {
     }
 
     private fun resolveLocationNames(latitude: Double, longitude: Double, timezoneFallback: String): Pair<String, String> {
+        val cacheKey = String.format(Locale.US, "%.2f,%.2f", latitude, longitude)
+        val cachedCity = geoPrefs.getString("city_$cacheKey", null)
+        val cachedCountry = geoPrefs.getString("country_$cacheKey", null)
+        if (!cachedCity.isNullOrBlank()) {
+            return Pair(cachedCity, cachedCountry.orEmpty())
+        }
+
         return try {
             val geocoder = Geocoder(context, Locale.getDefault())
             @Suppress("DEPRECATION")
@@ -123,6 +140,12 @@ class PrayerTimeRepository(private val context: Context) {
                 val address = addresses[0]
                 val city = address.locality ?: address.subAdminArea ?: address.adminArea ?: ""
                 val country = address.countryName ?: ""
+                if (city.isNotBlank()) {
+                    geoPrefs.edit()
+                        .putString("city_$cacheKey", city)
+                        .putString("country_$cacheKey", country)
+                        .apply()
+                }
                 Pair(city, country)
             } else {
                 Pair(timezoneFallback.substringAfter("/").replace("_", " "), "")

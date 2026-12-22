@@ -32,13 +32,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -69,6 +71,13 @@ fun QiblaScreen(
     val appLanguage by viewModel.appLanguage.collectAsState()
     val strings = AppStrings.get(appLanguage)
 
+    DisposableEffect(Unit) {
+        viewModel.startCompass()
+        onDispose {
+            viewModel.stopCompass()
+        }
+    }
+
     val haptic = LocalHapticFeedback.current
     val isDark = isSystemInDarkTheme()
 
@@ -98,10 +107,23 @@ fun QiblaScreen(
         label = "ringColor"
     )
 
-    val distanceKm = QiblaCompassManager.calculateDistanceToMecca(
-        userLocation.latitude,
-        userLocation.longitude
-    )
+    val distanceKm = remember(userLocation.latitude, userLocation.longitude) {
+        QiblaCompassManager.calculateDistanceToMecca(
+            userLocation.latitude,
+            userLocation.longitude
+        )
+    }
+
+    val topIndicatorPath = remember { Path() }
+    val labelPaint = remember(isDark) {
+        android.graphics.Paint().apply {
+            color = if (isDark) android.graphics.Color.LTGRAY else android.graphics.Color.DKGRAY
+            textSize = 30f
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
 
     Column(
         modifier = modifier
@@ -182,23 +204,22 @@ fun QiblaScreen(
             // Straight-Ahead Device Top Indicator (12 o'clock marker)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val centerTop = Offset(size.width / 2, 8.dp.toPx())
-                val path = Path().apply {
-                    moveTo(centerTop.x, centerTop.y + 12.dp.toPx())
-                    lineTo(centerTop.x - 10.dp.toPx(), centerTop.y)
-                    lineTo(centerTop.x + 10.dp.toPx(), centerTop.y)
-                    close()
-                }
+                topIndicatorPath.reset()
+                topIndicatorPath.moveTo(centerTop.x, centerTop.y + 12.dp.toPx())
+                topIndicatorPath.lineTo(centerTop.x - 10.dp.toPx(), centerTop.y)
+                topIndicatorPath.lineTo(centerTop.x + 10.dp.toPx(), centerTop.y)
+                topIndicatorPath.close()
                 drawPath(
-                    path = path,
+                    path = topIndicatorPath,
                     color = if (isAligned) ringColor else Color.Red
                 )
             }
 
-            // Animated Outer Compass Dial (rotates inverse of device azimuth)
+            // GPU-accelerated Outer Compass Dial (rotates inverse of device azimuth without relayout)
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .rotate(-animatedAzimuth)
+                    .graphicsLayer { rotationZ = -animatedAzimuth }
             ) {
                 val center = Offset(size.width / 2, size.height / 2)
                 val radius = size.width / 2 - 24.dp.toPx()
@@ -210,15 +231,6 @@ fun QiblaScreen(
                     center = center,
                     style = Stroke(width = 10.dp.toPx())
                 )
-
-                // Ticks and Cardinal Labels (N, E, S, W)
-                val paint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.GRAY
-                    textSize = 30f
-                    isAntiAlias = true
-                    textAlign = android.graphics.Paint.Align.CENTER
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                }
 
                 for (i in 0 until 360 step 15) {
                     val angleRad = Math.toRadians((i - 90).toDouble())
@@ -246,20 +258,26 @@ fun QiblaScreen(
                             270 -> "W"
                             else -> ""
                         }
-                        paint.color = if (i == 0) android.graphics.Color.RED else if (isDark) android.graphics.Color.LTGRAY else android.graphics.Color.DKGRAY
+                        labelPaint.color = if (i == 0) {
+                            android.graphics.Color.RED
+                        } else if (isDark) {
+                            android.graphics.Color.LTGRAY
+                        } else {
+                            android.graphics.Color.DKGRAY
+                        }
                         val textR = radius - 30.dp.toPx()
                         val textX = center.x + textR * cos(angleRad).toFloat()
                         val textY = center.y + textR * sin(angleRad).toFloat() + 10f
-                        drawContext.canvas.nativeCanvas.drawText(label, textX, textY, paint)
+                        drawContext.canvas.nativeCanvas.drawText(label, textX, textY, labelPaint)
                     }
                 }
             }
 
-            // Direction Arrow pointing to Qibla (relative to device top)
+            // Direction Arrow pointing to Qibla (GPU-accelerated rotation)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .rotate(diff),
+                    .graphicsLayer { rotationZ = diff },
                 contentAlignment = Alignment.TopCenter
             ) {
                 Column(

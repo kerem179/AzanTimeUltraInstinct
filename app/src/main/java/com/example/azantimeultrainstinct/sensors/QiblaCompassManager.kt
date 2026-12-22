@@ -8,9 +8,12 @@ import android.hardware.SensorManager
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 class QiblaCompassManager(context: Context) {
@@ -19,40 +22,56 @@ class QiblaCompassManager(context: Context) {
 
     fun getAzimuthFlow(): Flow<Float> = callbackFlow {
         val rotationVectorSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-
         val gravitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val magneticSensor = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
 
-        var gravity: FloatArray? = null
-        var geomagnetic: FloatArray? = null
+        // Pre-allocate arrays once to avoid GC churn on every sensor tick
+        val rotationMatrix = FloatArray(9)
+        val inclinationMatrix = FloatArray(9)
+        val orientation = FloatArray(3)
+        val gravity = FloatArray(3)
+        val geomagnetic = FloatArray(3)
+        var hasGravity = false
+        var hasGeomagnetic = false
+
+        var smoothedAzimuth = Float.NaN
+        var lastEmitted = Float.NaN
+
+        fun emitFiltered(rawDegrees: Float) {
+            val normalized = (rawDegrees + 360f) % 360f
+            if (smoothedAzimuth.isNaN()) {
+                smoothedAzimuth = normalized
+            } else {
+                // Smooth shortest angular path (handles 359° -> 0° wrap cleanly)
+                val delta = shortestAngleDelta(smoothedAzimuth, normalized)
+                smoothedAzimuth = (smoothedAzimuth + delta * SMOOTHING_ALPHA + 360f) % 360f
+            }
+
+            if (lastEmitted.isNaN() || abs(shortestAngleDelta(lastEmitted, smoothedAzimuth)) >= MIN_EMIT_DELTA_DEG) {
+                lastEmitted = smoothedAzimuth
+                trySend(smoothedAzimuth)
+            }
+        }
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
-                    val rotationMatrix = FloatArray(9)
                     SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-                    val orientation = FloatArray(3)
                     SensorManager.getOrientation(rotationMatrix, orientation)
-                    val azimuthInDegrees = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                    val normalizedAzimuth = (azimuthInDegrees + 360) % 360
-                    trySend(normalizedAzimuth)
+                    emitFiltered(Math.toDegrees(orientation[0].toDouble()).toFloat())
                 } else {
                     if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
-                        gravity = event.values.clone()
+                        System.arraycopy(event.values, 0, gravity, 0, 3)
+                        hasGravity = true
+                    } else if (event.sensor.type == Sensor.TYPE_MAGNETIC_FIELD) {
+                        System.arraycopy(event.values, 0, geomagnetic, 0, 3)
+                        hasGeomagnetic = true
                     }
-                    if (event.sensor.type == Sensor.TYPE_MAGNETIC_FIELD) {
-                        geomagnetic = event.values.clone()
-                    }
-                    if (gravity != null && geomagnetic != null) {
-                        val R = FloatArray(9)
-                        val I = FloatArray(9)
-                        if (SensorManager.getRotationMatrix(R, I, gravity, geomagnetic)) {
-                            val orientation = FloatArray(3)
-                            SensorManager.getOrientation(R, orientation)
-                            val azimuthInDegrees = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                            val normalizedAzimuth = (azimuthInDegrees + 360) % 360
-                            trySend(normalizedAzimuth)
-                        }
+                    if (hasGravity && hasGeomagnetic &&
+                        SensorManager.getRotationMatrix(rotationMatrix, inclinationMatrix, gravity, geomagnetic)
+                    ) {
+                        SensorManager.getOrientation(rotationMatrix, orientation)
+                        emitFiltered(Math.toDegrees(orientation[0].toDouble()).toFloat())
                     }
                 }
             }
@@ -63,16 +82,26 @@ class QiblaCompassManager(context: Context) {
         if (rotationVectorSensor != null) {
             sensorManager.registerListener(listener, rotationVectorSensor, SensorManager.SENSOR_DELAY_UI)
         } else {
-            sensorManager.registerListener(listener, gravitySensor, SensorManager.SENSOR_DELAY_UI)
-            sensorManager.registerListener(listener, magneticSensor, SensorManager.SENSOR_DELAY_UI)
+            gravitySensor?.let { sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
+            magneticSensor?.let { sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
         }
 
         awaitClose {
             sensorManager.unregisterListener(listener)
         }
+    }.conflate()
+
+    private fun shortestAngleDelta(fromDeg: Float, toDeg: Float): Float {
+        var delta = (toDeg - fromDeg) % 360f
+        if (delta > 180f) delta -= 360f
+        if (delta < -180f) delta += 360f
+        return delta
     }
 
     companion object {
+        private const val SMOOTHING_ALPHA = 0.22f
+        private const val MIN_EMIT_DELTA_DEG = 0.5f
+
         const val MECCA_LATITUDE = 21.422487
         const val MECCA_LONGITUDE = 39.826206
 
@@ -97,9 +126,9 @@ class QiblaCompassManager(context: Context) {
             val dLat = Math.toRadians(MECCA_LATITUDE - userLat)
             val dLon = Math.toRadians(MECCA_LONGITUDE - userLon)
             val a = sin(dLat / 2) * sin(dLat / 2) +
-                    cos(Math.toRadians(userLat)) * cos(Math.toRadians(MECCA_LATITUDE)) *
-                    sin(dLon / 2) * sin(dLon / 2)
-            val c = 2 * atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1.0 - a))
+                cos(Math.toRadians(userLat)) * cos(Math.toRadians(MECCA_LATITUDE)) *
+                sin(dLon / 2) * sin(dLon / 2)
+            val c = 2 * atan2(sqrt(a), sqrt(1.0 - a))
             return (earthRadiusKm * c).toInt()
         }
     }
