@@ -72,6 +72,9 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
     private val _isAutoMethod = MutableStateFlow(prefs.getBoolean("key_auto_method", true))
     val isAutoMethod: StateFlow<Boolean> = _isAutoMethod.asStateFlow()
 
+    private val _freeTasbihCount = MutableStateFlow(prefs.getInt("key_free_tasbih_count", 0))
+    val freeTasbihCount: StateFlow<Int> = _freeTasbihCount.asStateFlow()
+
     private var currentMethod = CalculationMethod.MWL
     private var timerJob: Job? = null
 
@@ -79,6 +82,17 @@ class PrayerTimeViewModel(application: Application) : AndroidViewModel(applicati
         startCompass()
         loadPrayerTimesWithGps()
         fetchAyah()
+    }
+
+    fun incrementFreeTasbih() {
+        val nextFree = _freeTasbihCount.value + 1
+        _freeTasbihCount.value = nextFree
+        prefs.edit().putInt("key_free_tasbih_count", nextFree).apply()
+    }
+
+    fun resetFreeTasbih() {
+        _freeTasbihCount.value = 0
+        prefs.edit().putInt("key_free_tasbih_count", 0).apply()
     }
 
     fun setAppLanguage(language: com.example.azantimeultrainstinct.data.model.AppLanguage) {

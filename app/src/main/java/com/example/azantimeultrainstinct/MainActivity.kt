@@ -2,19 +2,28 @@ package com.example.azantimeultrainstinct
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -25,9 +34,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.example.azantimeultrainstinct.data.model.AppStrings
 import com.example.azantimeultrainstinct.ui.PrayerTimeViewModel
 import com.example.azantimeultrainstinct.ui.screens.HomeScreen
@@ -56,8 +67,7 @@ enum class AppDestinations(
 ) {
     PRAYERS(Icons.Default.AccessTime),
     QIBLA(Icons.Default.Explore),
-    TASBIH(Icons.Default.TouchApp),
-    SETTINGS(Icons.Default.Settings);
+    TASBIH(Icons.Default.TouchApp);
 
     fun label(language: com.example.azantimeultrainstinct.data.model.AppLanguage): String {
         val strings = AppStrings.get(language)
@@ -65,7 +75,6 @@ enum class AppDestinations(
             PRAYERS -> strings.navPrayers
             QIBLA -> strings.navQibla
             TASBIH -> strings.navTasbih
-            SETTINGS -> strings.navSettings
         }
     }
 }
@@ -74,7 +83,13 @@ enum class AppDestinations(
 @Composable
 fun AzanTimeApp(viewModel: PrayerTimeViewModel) {
     val appLanguage by viewModel.appLanguage.collectAsState()
+    val strings = AppStrings.get(appLanguage)
     var currentDestination by rememberSaveable { mutableStateOf(AppDestinations.PRAYERS) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(enabled = showSettings) {
+        showSettings = false
+    }
 
     NavigationSuiteScaffold(
         navigationSuiteItems = {
@@ -88,8 +103,11 @@ fun AzanTimeApp(viewModel: PrayerTimeViewModel) {
                         )
                     },
                     label = { Text(localizedLabel) },
-                    selected = destination == currentDestination,
-                    onClick = { currentDestination = destination }
+                    selected = !showSettings && destination == currentDestination,
+                    onClick = {
+                        showSettings = false
+                        currentDestination = destination
+                    }
                 )
             }
         }
@@ -99,9 +117,46 @@ fun AzanTimeApp(viewModel: PrayerTimeViewModel) {
                 TopAppBar(
                     title = {
                         Text(
-                            text = currentDestination.label(appLanguage),
+                            text = if (showSettings) strings.navSettings else currentDestination.label(appLanguage),
                             fontWeight = FontWeight.Bold
                         )
+                    },
+                    navigationIcon = {
+                        if (showSettings) {
+                            IconButton(onClick = { showSettings = false }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = currentDestination.label(appLanguage)
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        if (!showSettings) {
+                            IconButton(
+                                onClick = { showSettings = true },
+                                modifier = Modifier.padding(end = 6.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Settings,
+                                            contentDescription = strings.navSettings,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors()
                 )
@@ -109,11 +164,14 @@ fun AzanTimeApp(viewModel: PrayerTimeViewModel) {
             modifier = Modifier.fillMaxSize()
         ) { innerPadding ->
             val modifier = Modifier.padding(innerPadding)
-            when (currentDestination) {
-                AppDestinations.PRAYERS -> HomeScreen(viewModel = viewModel, modifier = modifier)
-                AppDestinations.QIBLA -> QiblaScreen(viewModel = viewModel, modifier = modifier)
-                AppDestinations.TASBIH -> TasbihScreen(viewModel = viewModel, modifier = modifier)
-                AppDestinations.SETTINGS -> SettingsScreen(viewModel = viewModel, modifier = modifier)
+            if (showSettings) {
+                SettingsScreen(viewModel = viewModel, modifier = modifier)
+            } else {
+                when (currentDestination) {
+                    AppDestinations.PRAYERS -> HomeScreen(viewModel = viewModel, modifier = modifier)
+                    AppDestinations.QIBLA -> QiblaScreen(viewModel = viewModel, modifier = modifier)
+                    AppDestinations.TASBIH -> TasbihScreen(viewModel = viewModel, modifier = modifier)
+                }
             }
         }
     }
